@@ -331,7 +331,7 @@ services:
     # none of them: run-role.sh starts it without any (the storage-cors role
     # in backend/src/lib/roleSecrets.ts). It only prints a JSON policy, so it
     # gets no network either.
-    command: ["-c", "bash /app/scripts/run-role.sh storage-cors node /storage-cors.mjs > /cors/storage-cors.json"]
+    command: ["-c", "/usr/bin/bash /app/scripts/run-role.sh storage-cors node /storage-cors.mjs > /cors/storage-cors.json"]
     network_mode: none
     restart: "no"
 
@@ -420,6 +420,9 @@ services:
     # leaves out the secrets it does not read (backend/src/lib/roleSecrets.ts):
     # the skill catalog's GitHub token and anything meant for migrations. With
     # WORKERS_MODE=none it also leaves out what only the worker reads.
+    volumes:
+      - ./legal-corpus:/app/legal-corpus:ro
+    # ponytail: both optional — local dev keeps secrets in backend/.env, hosted
     env_file:
       - path: ./backend/.env
         required: false
