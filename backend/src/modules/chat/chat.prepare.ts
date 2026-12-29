@@ -46,6 +46,7 @@ import { disownsReplayedToolRecord } from "../../lib/llm/models";
 import { beginMemoryConversationTurn, releaseMemoryConversationTurn, type MemoryConversationTurn } from "../../lib/memory/schedule";
 import { getAccessibleChat, validateAccessibleProjectId } from "./chat.access";
 import { log } from "../../lib/log";
+import { searchLegalCorpus } from "../legal-corpus/legalCorpus.service";
 
 // ---------------------------------------------------------------------------
 // Pre-stream preparation for POST /chat (streaming)
@@ -530,6 +531,41 @@ export async function prepareChatStream(
             personalisation,
             nonce,
         );
+
+        // IALAW: retrieve shared Bolivian legislation and jurisprudence.
+        // This corpus is independent of private chat attachments.
+        let legalCorpusPrompt = "";
+        if (lastUser?.role === "user" && lastUser.content?.trim()) {
+            const legalResults = await searchLegalCorpus(db, {
+                query: lastUser.content.trim().slice(0, 500),
+                limit: 8,
+            });
+
+            if (legalResults.ok && legalResults.data.length > 0) {
+                legalCorpusPrompt = [
+                    "BIBLIOTECA JURÍDICA COMPARTIDA DE BOLIVIA",
+                    "Utiliza estas fuentes como material jurídico de referencia. Verifica su pertinencia, vigencia y jerarquía normativa. No inventes artículos, resoluciones ni citas. Distingue legislación de jurisprudencia y señala cuando las fuentes recuperadas no sean suficientes.",
+                    ...legalResults.data.map((source, index) =>
+                        [
+                            `[Fuente ${index + 1}] ${source.title}`,
+                            source.citation ? `Cita: ${source.citation}` : "",
+                            source.norm_number ? `Número: ${source.norm_number}` : "",
+                            source.court ? `Tribunal: ${source.court}` : "",
+                            source.resolution_number ? `Resolución: ${source.resolution_number}` : "",
+                            source.decision_date ? `Fecha: ${source.decision_date}` : "",
+                            source.article ? `Artículo: ${source.article}` : "",
+                            source.heading ? `Epígrafe: ${source.heading}` : "",
+                            source.chunk_text.slice(0, 3000),
+                        ].filter(Boolean).join("\\n")
+                    ),
+                ].join("\\n\\n");
+            }
+        }
+
+        const systemPromptExtra = [
+            personalisationPrompt,
+            legalCorpusPrompt,
+        ].filter(Boolean).join("\\n\\n");
         const userSentAt = await loadUserMessageSentTimes(
             db,
             "chat_messages",
@@ -540,7 +576,7 @@ export async function prepareChatStream(
         const apiMessages = buildMessages(
             enrichedMessages,
             docAvailability,
-            personalisationPrompt || undefined,
+            systemPromptExtra || undefined,
             undefined,
             legalResearchUs,
             nonce,
